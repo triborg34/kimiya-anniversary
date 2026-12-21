@@ -117,6 +117,12 @@
   /* ---------- اسلایدشو ---------- */
   .slider{
     position:relative;
+    /* نسبت قاب ثابت است تا با هر عکس عوض نشود (بدون پرش صفحه) */
+    --ar:0.75;        /* نسبت پیش‌فرض تا وقتی که عکس‌ها هنوز لود نشده‌اند */
+    --ar-h:68vh;      /* سقف ارتفاع قاب */
+    width:min(100%, calc(var(--ar-h) * var(--ar) + 30px));
+    transition:width .55s cubic-bezier(.4,0,.2,1);
+    margin-inline:auto;
     background:rgba(255,255,255,.7);
     border:1px solid rgba(169,214,245,.8);
     border-radius:28px;
@@ -127,14 +133,15 @@
   }
   .stage{
     position:relative;
-    width:100%;
-    aspect-ratio:4/3;
+    width:min(100%, calc(var(--ar-h) * var(--ar)));
+    aspect-ratio:var(--ar);
+    margin:0 auto;
+    /* عرض/ارتفاع دقیق هر عکس را جاوااسکریپت ست می‌کند تا قاب هم‌نسبت عکس شود */
+    transition:width .55s cubic-bezier(.4,0,.2,1), height .55s cubic-bezier(.4,0,.2,1);
     border-radius:20px;
     overflow:hidden;
     background:linear-gradient(135deg, var(--blue-soft), var(--yellow-soft));
-    display:flex;
-    align-items:center;
-    justify-content:center;
+    box-shadow:inset 0 0 0 1px rgba(169,214,245,.55);
   }
   .stage .slide{
     position:absolute;
@@ -143,17 +150,30 @@
     transition:opacity .9s ease;
   }
   .stage .slide.active{opacity:1}
+  /* حاشیه‌ی خالی (letterbox) با نسخه‌ی تار خود عکس پر می‌شود */
+  .stage .slide::before{
+    content:"";
+    position:absolute;
+    inset:-10%;
+    background-image:var(--bg,none);
+    background-size:cover;
+    background-position:center;
+    filter:blur(22px) saturate(1.1);
+    transform:scale(1.12);
+    opacity:.65;
+  }
   .stage .slide img{
+    position:relative;
     width:100%;
     height:100%;
-    object-fit:cover;
+    object-fit:cover;     /* قاب دقیقاً هم‌نسبت عکس است، پس نه کشیدگی می‌شود نه حاشیه */
     display:block;
     animation:ken 12s ease-in-out both;
   }
   .stage .slide.active img{animation:ken 12s ease-in-out both}
   @keyframes ken{
-    from{transform:scale(1.02)}
-    to{transform:scale(1.12)}
+    from{transform:scale(1)}
+    to{transform:scale(1.022)}
   }
 
   .empty{
@@ -491,7 +511,7 @@
 
   @media (max-width:520px){
     .wrap{padding:66px 14px 56px}
-    .stage{aspect-ratio:3/4}
+    .slider{--ar-h:62vh;--ar:0.72}
     .envelope{top:12px;right:12px}
     .arrow{width:36px;height:36px;font-size:.95rem}
     .arrow.prev{inset-inline-start:12px}
@@ -652,10 +672,14 @@
     list.forEach((src, i) => {
       const wrap = document.createElement("div");
       wrap.className = "slide" + (i === 0 ? " active" : "");
+      wrap.style.setProperty("--bg", 'url("' + src.replace(/"/g, '%22') + '")');
       const img = document.createElement("img");
       img.src = src;
       img.alt = "عکس ماهگرد " + (i + 1);
       img.loading = i < 2 ? "eager" : "lazy";
+      img.decoding = "async";
+      // وقتی عکس لود شد، اگر همین عکس روی صفحه است قاب را با نسبتش هم‌اندازه کن
+      img.addEventListener("load", () => { if (i === current) fitFrame(); });
       wrap.appendChild(img);
       stage.appendChild(wrap);
       slides.push(wrap);
@@ -670,8 +694,42 @@
     const many = list.length > 1;
     prevBtn.hidden = nextBtn.hidden = !many;
     dots.style.display = many ? "flex" : "none";
+    fitFrame();
     if (many) startAuto();
   }
+
+  /* ========================================================
+     هم‌اندازه کردن قاب با نسبت خود عکس
+     (نه کشیدگی، نه حاشیه‌ی خالی)
+     ======================================================== */
+  function fitFrame() {
+    if (!slides.length) return;
+    const img = slides[current].querySelector("img");
+    const nw = img.naturalWidth || 3, nh = img.naturalHeight || 4;
+    // نسبت عکس، محدودشده تا قاب روی هیچ صفحه‌ای دیوانه‌وار بلند/باریک نشود
+    const ar = Math.min(1.15, Math.max(0.45, nw / nh));
+
+    const slider = stage.closest(".slider");
+    const cs = getComputedStyle(slider);
+    const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) || 0;
+
+    const wrapEl = document.querySelector(".wrap");
+    const wcs = getComputedStyle(wrapEl);
+    const availW = wrapEl.clientWidth - parseFloat(wcs.paddingLeft) - parseFloat(wcs.paddingRight);
+
+    const maxH = (parseFloat(cs.getPropertyValue("--ar-h")) || 68) / 100 * window.innerHeight;
+
+    const w = Math.max(200, Math.min(availW, maxH * ar));
+    const h = w / ar;
+
+    stage.style.aspectRatio = "auto";
+    stage.style.width = w + "px";
+    stage.style.height = h + "px";
+    slider.style.width = (w + padX) + "px";
+  }
+
+  window.addEventListener("resize", fitFrame);
+  window.addEventListener("orientationchange", fitFrame);
 
   function go(i) {
     if (!slides.length) return;
@@ -685,6 +743,7 @@
     img.style.animation = "none";
     void img.offsetWidth;
     img.style.animation = "";
+    fitFrame();
   }
 
   function next() { go(current + 1); }
